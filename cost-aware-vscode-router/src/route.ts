@@ -19,6 +19,7 @@ import {
   codingQualityBar,
   estimateCost,
   fmtCost,
+  fmtCostOrUnknown,
   fmtPrice,
   hr,
   requireApiKey,
@@ -86,22 +87,25 @@ function printRoutingTable(task: Task, models: NormalisedModel[]): void {
   console.log("  " + "─".repeat(120));
 
   let totalCost = 0;
+  let unknownCount = 0;
   task.subtasks.forEach((sub, i) => {
     const model = sub.tag === "coding" ? codingModel : writingModel;
     const inTok = sub.estimatedInputTokens ?? 0;
     const outTok = sub.estimatedOutputTokens ?? 0;
     const cost = model ? estimateCost(model, inTok, outTok) : 0;
-    totalCost += cost;
+    if (cost === null) unknownCount += 1;
+    else totalCost += cost;
     const modelName = model?.name ?? "(none)";
     const desc =
       sub.description.length > 48 ? sub.description.slice(0, 45) + "..." : sub.description;
     console.log(
-      `  ${String(i + 1).padEnd(3)} ${desc.padEnd(50)} ${sub.tag.padEnd(10)} ${modelName.padEnd(20)} ${String(inTok).padEnd(10)} ${String(outTok).padEnd(10)} ${fmtCost(cost)}`,
+      `  ${String(i + 1).padEnd(3)} ${desc.padEnd(50)} ${sub.tag.padEnd(10)} ${modelName.padEnd(20)} ${String(inTok).padEnd(10)} ${String(outTok).padEnd(10)} ${fmtCostOrUnknown(cost)}`,
     );
   });
   console.log("  " + "─".repeat(120));
   console.log(
-    `  ${"".padEnd(3)} ${"".padEnd(50)} ${"".padEnd(10)} ${"".padEnd(20)} ${"".padEnd(10)} ${"Total".padEnd(10)} ${fmtCost(totalCost)}`,
+    `  ${"".padEnd(3)} ${"".padEnd(50)} ${"".padEnd(10)} ${"".padEnd(20)} ${"".padEnd(10)} ${"Total".padEnd(10)} ${fmtCost(totalCost)}` +
+      (unknownCount ? `  (+ ${unknownCount} subtask(s) with price unknown)` : ""),
   );
 
   if (codingModel && qualifying.length > 1) {

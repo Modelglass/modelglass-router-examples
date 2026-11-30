@@ -182,7 +182,7 @@ async function main(): Promise<void> {
     deviation_type: deviationType(recommended?.name ?? "(none)", actualModelEntry?.name ?? modelArg, escalated),
     baseline_model_name: baseline?.name ?? "(none)",
     baseline_cost_usd: baselineCost,
-    delta_usd: actualCost - estimatedCost,
+    delta_usd: actualCost === null || estimatedCost === null ? null : actualCost - estimatedCost,
   };
 
   // Append to log
@@ -197,10 +197,13 @@ async function main(): Promise<void> {
     `  Actual:      ${entry.actual_model_name} (${entry.actual_model_provider || "unknown"})` +
       `  (${actualInput} in / ${actualOutput} out)${deviationLabel}`,
   );
-  console.log(`  Est. cost:   $${estimatedCost.toFixed(5)}`);
-  console.log(`  Actual cost: $${actualCost.toFixed(5)}`);
-  console.log(`  Delta:       ${entry.delta_usd >= 0 ? "+" : ""}$${entry.delta_usd.toFixed(5)}`);
-  console.log(`  Baseline:    $${baselineCost.toFixed(5)} (${baseline?.name ?? "n/a"})`);
+  const usd5 = (v: number | null) => (v === null ? "price unknown" : `$${v.toFixed(5)}`);
+  console.log(`  Est. cost:   ${usd5(estimatedCost)}`);
+  console.log(`  Actual cost: ${usd5(actualCost)}`);
+  console.log(
+    `  Delta:       ${entry.delta_usd === null ? "unknown" : `${entry.delta_usd >= 0 ? "+" : ""}$${entry.delta_usd.toFixed(5)}`}`,
+  );
+  console.log(`  Baseline:    ${usd5(baselineCost)} (${baseline?.name ?? "n/a"})`);
   console.log(`\n  Appended to ${LOG_PATH}`);
 }
 

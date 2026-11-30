@@ -190,16 +190,16 @@ export interface LogEntry {
   recommended_model_provider: string;
   estimated_input_tokens: number;
   estimated_output_tokens: number;
-  estimated_cost_usd: number;
+  estimated_cost_usd: number | null; // null when the recommended model has no price (SCO-920)
   actual_model_name: string;      // as supplied by caller
   actual_model_provider: string;  // "" if model not found in feed
   actual_input_tokens: number;
   actual_output_tokens: number;
-  actual_cost_usd: number;        // 0 if model not found in feed
+  actual_cost_usd: number | null; // 0 if model not found in feed; null if it has no price
   deviation_type: DeviationType;
   baseline_model_name: string;    // most expensive model in pool at routing time
-  baseline_cost_usd: number;      // actual tokens × baseline model prices
-  delta_usd: number;              // actual_cost_usd − estimated_cost_usd
+  baseline_cost_usd: number | null; // actual tokens × baseline model prices; null if unpriced
+  delta_usd: number | null;       // actual_cost_usd − estimated_cost_usd; null if either is unknown
 }
 
 /** Derive deviation_type from whether models match and the --escalated flag. */
@@ -535,11 +535,24 @@ export function mostExpensiveInPool(models: NormalisedModel[]): NormalisedModel 
 // Cost helpers
 // ---------------------------------------------------------------------------
 
-export function estimateCost(m: NormalisedModel, inTok: number, outTok: number): number {
+/**
+ * Estimated USD cost of a call, or `null` when a price it needs is missing
+ * (SCO-920). A missing input price with input tokens > 0, or a missing output
+ * price with output tokens > 0, makes the estimate unknown: it is never shown
+ * as $0.00. A missing price for a side with 0 tokens doesn't matter.
+ */
+export function estimateCost(m: NormalisedModel, inTok: number, outTok: number): number | null {
+  if (inTok > 0 && m.inputPricePerM == null) return null;
+  if (outTok > 0 && m.outputPricePerM == null) return null;
   return (
     ((m.inputPricePerM ?? 0) * inTok) / 1_000_000 +
     ((m.outputPricePerM ?? 0) * outTok) / 1_000_000
   );
+}
+
+/** fmtCost, but an unknown cost (null) reads "price unknown", never $0.00. */
+export function fmtCostOrUnknown(usd: number | null): string {
+  return usd === null ? "price unknown" : fmtCost(usd);
 }
 
 export function fmtCost(usd: number): string {
