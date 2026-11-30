@@ -15,7 +15,7 @@
  */
 
 import { readFileSync, existsSync } from "node:fs";
-import { type LogEntry, fmtCost, hr } from "./lib.js";
+import { type LogEntry, fmtCost, fmtCostOrUnknown, hr } from "./lib.js";
 
 const LOG_PATH = "logs/routing-log.jsonl";
 
@@ -50,9 +50,13 @@ function main(): void {
     process.exit(0);
   }
 
-  const totalActual = entries.reduce((s, e) => s + e.actual_cost_usd, 0);
-  const totalEstimated = entries.reduce((s, e) => s + e.estimated_cost_usd, 0);
-  const totalBaseline = entries.reduce((s, e) => s + e.baseline_cost_usd, 0);
+  // An unknown cost (null, SCO-920) is left out of the totals, never added as $0.
+  const totalActual = entries.reduce((s, e) => s + (e.actual_cost_usd ?? 0), 0);
+  const totalEstimated = entries.reduce((s, e) => s + (e.estimated_cost_usd ?? 0), 0);
+  const totalBaseline = entries.reduce((s, e) => s + (e.baseline_cost_usd ?? 0), 0);
+  const unknownEntries = entries.filter(
+    (e) => e.actual_cost_usd === null || e.estimated_cost_usd === null || e.baseline_cost_usd === null,
+  ).length;
 
   const savingsVsBaseline = totalBaseline - totalActual;
   const savingsVsEstimated = totalEstimated - totalActual;
@@ -61,6 +65,9 @@ function main(): void {
   console.log("  Modelglass Router — Spend Summary");
   console.log(hr());
   console.log(`  Entries: ${entries.length} subtask(s) logged\n`);
+  if (unknownEntries) {
+    console.log(`  ${unknownEntries} entr${unknownEntries === 1 ? "y has" : "ies have"} a price unknown; totals leave those costs out.\n`);
+  }
 
   console.log(`  Total actual spend:    ${fmtCost(totalActual)}`);
   console.log(`  Total estimated spend: ${fmtCost(totalEstimated)}  (delta: ${savingsVsEstimated >= 0 ? "+" : ""}${fmtCost(savingsVsEstimated)})`);
@@ -95,9 +102,10 @@ function main(): void {
         : e.actual_model_name;
     const flagged =
       e.deviation_type === "escalation" ? " ⚑" : e.deviation_type === "override" ? " ⚠" : "";
-    const delta = e.delta_usd >= 0 ? `+${fmtCost(e.delta_usd)}` : fmtCost(e.delta_usd);
+    const delta =
+      e.delta_usd === null ? "unknown" : e.delta_usd >= 0 ? `+${fmtCost(e.delta_usd)}` : fmtCost(e.delta_usd);
     console.log(
-      `  ${String(e.subtask_index).padEnd(3)} ${desc.padEnd(42)} ${recommended.padEnd(22)} ${(actual + flagged).padEnd(22)} ${fmtCost(e.estimated_cost_usd).padEnd(12)} ${fmtCost(e.actual_cost_usd).padEnd(12)} ${fmtCost(e.baseline_cost_usd).padEnd(12)} ${delta}`,
+      `  ${String(e.subtask_index).padEnd(3)} ${desc.padEnd(42)} ${recommended.padEnd(22)} ${(actual + flagged).padEnd(22)} ${fmtCostOrUnknown(e.estimated_cost_usd).padEnd(12)} ${fmtCostOrUnknown(e.actual_cost_usd).padEnd(12)} ${fmtCostOrUnknown(e.baseline_cost_usd).padEnd(12)} ${delta}`,
     );
   }
   console.log("  " + "─".repeat(148));
