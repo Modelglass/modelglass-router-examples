@@ -254,7 +254,7 @@ interface CapabilityDim {
   rating: string;
 }
 
-interface LLMEntry {
+export interface LLMEntry {
   model_id: string;
   name: string;
   knowledge?: { capability_profile?: CapabilityDim[] };
@@ -281,24 +281,28 @@ export async function fetchLLMModels(apiKey: string): Promise<RefinerCandidate[]
   const data = (await callMcpTool(apiKey, "modelglass_list_models", {
     modality: "llm",
   })) as LLMEntry[];
-  return data.map((m) => {
-    const reasoning =
-      m.knowledge?.capability_profile?.find((d) => d.dimension === "reasoning")?.rating ?? null;
-    const offering = [...m.offerings].sort((a, b) => {
-      const priceA = a.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0]?.amount ?? Infinity;
-      const priceB = b.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0]?.amount ?? Infinity;
-      return priceA - priceB;
-    })[0];
-    const inputPrice = offering?.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0];
-    return {
-      model_id: m.model_id,
-      name: m.name,
-      slug: offering?.slug ?? m.model_id,
-      provider: offering?.provider ?? "",
-      reasoningRating: reasoning,
-      inputPricePerM: inputPrice?.unit === "per_1m_tokens_input" ? inputPrice.amount : null,
-    };
-  });
+  return data.map((m) => toRefinerCandidate(m));
+}
+
+/** One model's routing summary: its `reasoning` rating and the cheapest
+ *  provider's input price per 1M tokens. */
+export function toRefinerCandidate(m: LLMEntry): RefinerCandidate {
+  const reasoning =
+    m.knowledge?.capability_profile?.find((d) => d.dimension === "reasoning")?.rating ?? null;
+  const offering = [...m.offerings].sort((a, b) => {
+    const priceA = a.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0]?.amount ?? Infinity;
+    const priceB = b.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0]?.amount ?? Infinity;
+    return priceA - priceB;
+  })[0];
+  const inputPrice = offering?.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0];
+  return {
+    model_id: m.model_id,
+    name: m.name,
+    slug: offering?.slug ?? m.model_id,
+    provider: offering?.provider ?? "",
+    reasoningRating: reasoning,
+    inputPricePerM: inputPrice?.unit === "per_1m_tokens_input" ? inputPrice.amount : null,
+  };
 }
 
 const REASONING_RANK: Record<string, number> = {
