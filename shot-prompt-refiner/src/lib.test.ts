@@ -14,6 +14,8 @@ import {
   formatGroundingContext,
   joinStoryboardAndPlan,
   selectRefinerModel,
+  toRefinerCandidate,
+  type LLMEntry,
 } from "./lib.js";
 
 // ---------------------------------------------------------------------------
@@ -224,5 +226,36 @@ describe("selectRefinerModel", () => {
     const result = selectRefinerModel([gptMini], "simple");
     assert.equal(result.selected, null);
     assert.equal(result.excluded.length, 1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// toRefinerCandidate: headline input price (SCO-654, the SCO-646 pattern)
+// ---------------------------------------------------------------------------
+
+describe("toRefinerCandidate input price (SCO-654)", () => {
+  const TODAY = "2026-12-01";
+  const row = (amount: number, unit: string) => ({ amount, currency: "USD", unit, effective_from: "2026-11-06" });
+  const entry = (model_id: string, tiers: unknown[]) =>
+    ({ model_id, name: model_id, offerings: [{ slug: `${model_id}-p`, provider: "p", tiers }] }) as unknown as LLMEntry;
+
+  test("gpt-5.5-pro prices at its Standard $30, never the Batch $15", () => {
+    const m = entry("openai/gpt-5.5-pro", [
+      { id: "input", pricing: [row(30, "per_1m_tokens_input")] },
+      { id: "output", pricing: [row(180, "per_1m_tokens_output")] },
+      { id: "batch-input", attributes: { processing: "batch" }, pricing: [row(15, "per_1m_tokens_input")] },
+      { id: "batch-output", attributes: { processing: "batch" }, pricing: [row(90, "per_1m_tokens_output")] },
+    ]);
+    assert.equal(toRefinerCandidate(m, TODAY).inputPricePerM, 30);
+  });
+
+  test("inkling (context-length tiers only, no `input` tier) prices at $1.87, not unpriced", () => {
+    const m = entry("thinking-machines/inkling", [
+      { id: "input-64k", pricing: [row(1.87, "per_1m_tokens_input")] },
+      { id: "output-64k", pricing: [row(4.68, "per_1m_tokens_output")] },
+      { id: "input-256k", pricing: [row(3.74, "per_1m_tokens_input")] },
+      { id: "output-256k", pricing: [row(9.36, "per_1m_tokens_output")] },
+    ]);
+    assert.equal(toRefinerCandidate(m, TODAY).inputPricePerM, 1.87);
   });
 });
