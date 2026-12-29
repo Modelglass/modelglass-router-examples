@@ -17,6 +17,8 @@
 // Modelglass MCP client
 // ---------------------------------------------------------------------------
 
+import { type Tier, activePrice, isHeadlineTier, todayIso } from "../../pricing-math/src/index.js";
+
 export const MODELGLASS_MCP_URL = "https://modelglass-api.vercel.app/mcp";
 
 interface McpToolCallResult {
@@ -261,8 +263,29 @@ export interface LLMEntry {
   offerings: Array<{
     slug: string;
     provider: string;
-    tiers: Array<{ id: string; pricing: Array<{ amount: number; unit: string }> }>;
+    tiers: Tier[];
   }>;
+}
+
+const INPUT_UNIT = "per_1m_tokens_input";
+
+/**
+ * An offering's headline input price: the cheapest current price per 1M
+ * input tokens across its headline tiers (SCO-646 pattern, same rule as
+ * cost-aware-vscode-router and the Modelglass site). Replaces reading the
+ * tier literally named `input`, which left models priced only on
+ * context-length tiers (inkling: `input-64k` / `input-256k`) unpriced, and
+ * took the last array row rather than the current one.
+ */
+export function headlineInputPrice(tiers: Tier[], today: string = todayIso()): number | null {
+  let best: number | null = null;
+  for (const tier of tiers) {
+    if (!isHeadlineTier(tier)) continue;
+    const current = activePrice(tier.pricing, today);
+    if (!current || current.unit !== INPUT_UNIT) continue;
+    if (best === null || current.amount < best) best = current.amount;
+  }
+  return best;
 }
 
 export interface RefinerCandidate {
@@ -286,22 +309,19 @@ export async function fetchLLMModels(apiKey: string): Promise<RefinerCandidate[]
 
 /** One model's routing summary: its `reasoning` rating and the cheapest
  *  provider's input price per 1M tokens. */
-export function toRefinerCandidate(m: LLMEntry): RefinerCandidate {
+export function toRefinerCandidate(m: LLMEntry, today: string = todayIso()): RefinerCandidate {
   const reasoning =
     m.knowledge?.capability_profile?.find((d) => d.dimension === "reasoning")?.rating ?? null;
-  const offering = [...m.offerings].sort((a, b) => {
-    const priceA = a.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0]?.amount ?? Infinity;
-    const priceB = b.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0]?.amount ?? Infinity;
-    return priceA - priceB;
-  })[0];
-  const inputPrice = offering?.tiers.find((t) => t.id === "input")?.pricing.slice(-1)[0];
+  const priced = m.offerings.map((o) => ({ o, price: headlineInputPrice(o.tiers, today) }));
+  const cheapest = [...priced].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))[0];
+  const offering = cheapest?.o;
   return {
     model_id: m.model_id,
     name: m.name,
     slug: offering?.slug ?? m.model_id,
     provider: offering?.provider ?? "",
     reasoningRating: reasoning,
-    inputPricePerM: inputPrice?.unit === "per_1m_tokens_input" ? inputPrice.amount : null,
+    inputPricePerM: cheapest?.price ?? null,
   };
 }
 
